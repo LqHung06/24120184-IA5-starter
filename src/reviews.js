@@ -28,17 +28,17 @@ export function productExists(productId) {
   return VALID_PRODUCT_IDS.has(productId);
 }
 
-/** Parse and validate an optional positive integer query parameter within [min, max]. */
+/** Parse and validate an optional positive integer query parameter within [min, max] without leading zeros. */
 export function parseIntQueryParam(raw, { defaultValue, min, max, label }) {
   if (raw === undefined) {
     return { ok: true, value: defaultValue };
   }
-  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) {
-    return { ok: false, message: `${label} must be a whole number from ${min}${max ? ` to ${max}` : ' or greater'}.` };
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)) {
+    return { ok: false, message: `${label} must be a whole number from ${min}${max ? ` to ${max}` : ' or greater'} without leading zeros.` };
   }
   const num = Number(raw);
   if (!Number.isSafeInteger(num) || num < min || (max !== undefined && num > max)) {
-    return { ok: false, message: `${label} must be a whole number from ${min}${max ? ` to ${max}` : ' or greater'}.` };
+    return { ok: false, message: `${label} must be a whole number from ${min}${max ? ` to ${max}` : ' or greater'} without leading zeros.` };
   }
   return { ok: true, value: num };
 }
