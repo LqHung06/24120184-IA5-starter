@@ -170,3 +170,25 @@ Keep-Alive: timeout=5
 
 {"error":{"code":"NOT_FOUND","message":"API route not found."}}
 
+
+## 15. OPTIONS /api/products/cap/reviews (expect 405 + Allow)
+HTTP/1.1 405 Method Not Allowed
+X-Powered-By: Express
+Allow: GET, HEAD, POST
+Content-Type: application/json; charset=utf-8
+Content-Length: 97
+ETag: W/"61-4Q8UXpw9Wd/liMmTR9V2kroL6ew"
+Date: Sat, 28 Nov 2026 13:15:35 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"METHOD_NOT_ALLOWED","message":"Method OPTIONS is not allowed for this route."}}
+
+## 16. DELETE /api/reviews/r3 with malformed JSON body (expect 204)
+HTTP/1.1 204 No Content
+X-Powered-By: Express
+Date: Sat, 28 Nov 2026 13:15:35 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+
