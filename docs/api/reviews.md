@@ -600,7 +600,6 @@ Content-Type: application/json
   ]
 }
 ```
-```
 
 ```http
 HTTP/1.1 413 Payload Too Large
@@ -876,4 +875,4 @@ Content-Type: application/json
 ## Changes
 
 - `2026-11-28`: Added `405 METHOD_NOT_ALLOWED` across endpoint answer tables and Section 6, added `413 PAYLOAD_TOO_LARGE` (`8 KB` limit) + runnable `http` Example 8, added `?limit=050&page=01` (leading-zero rejection) to Example 3, added `GET /api/products/kimono/reviews?limit=abc` (`404` before query validation) to Example 4, and documented why Section 6 uses `text` blocks instead of `http` blocks.
-- `2026-11-28`: Added `415 UNSUPPORTED_MEDIA_TYPE` to `POST` Answers and Example 9 (`Content-Type: text/plain`), replaced the single-line `413` payload in Example 8 with a readable multi-line `"padding"` array, and added RFC 9110 `Allow` headers and `HEAD` rules to the endpoint answer tables and Section 6.
+- `2026-11-28`: Added `415 UNSUPPORTED_MEDIA_TYPE` to `POST` Answers and Example 9 (`Content-Type: text/plain`), replaced the single-line `413` payload in Example 8 with a readable multi-line `"padding"` array, and added RFC 9110 `Allow` headers and `HEAD` rules to the endpoint answer tables and Section 6. Fixed a stray closing code fence in Example 8 detected by `contract-check`.
