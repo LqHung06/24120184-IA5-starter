@@ -723,7 +723,7 @@ Content-Type: application/json
 
 ## 5. `DELETE /api/reviews/:id`
 
-Removes one review by id. Once deleted, the review disappears from the product's review list and rating, its id is never reused, and the author may review that product again.
+Removes one review by id. Once deleted, the review disappears from the product's review list and rating, its id is never reused, and the author may review that product again. `DELETE` never parses a request body, so sending malformed JSON with `DELETE` still succeeds (`204`).
 
 ### Request
 
@@ -872,7 +872,27 @@ Content-Type: application/json
 {"error": {"code": "METHOD_NOT_ALLOWED", "message": "Method PUT is not allowed for this route."}}
 ```
 
+```text
+OPTIONS /api/products/cap/reviews
+
+HTTP/1.1 405 Method Not Allowed
+Allow: GET, HEAD, POST
+Content-Type: application/json
+
+{"error": {"code": "METHOD_NOT_ALLOWED", "message": "Method OPTIONS is not allowed for this route."}}
+```
+
+```text
+DELETE /api/reviews/r1
+Content-Type: application/json
+
+{"broken":
+
+HTTP/1.1 204 No Content
+```
+
 ## Changes
 
 - `2026-11-28`: Added `405 METHOD_NOT_ALLOWED` across endpoint answer tables and Section 6, added `413 PAYLOAD_TOO_LARGE` (`8 KB` limit) + runnable `http` Example 8, added `?limit=050&page=01` (leading-zero rejection) to Example 3, added `GET /api/products/kimono/reviews?limit=abc` (`404` before query validation) to Example 4, and documented why Section 6 uses `text` blocks instead of `http` blocks.
 - `2026-11-28`: Added `415 UNSUPPORTED_MEDIA_TYPE` to `POST` Answers and Example 9 (`Content-Type: text/plain`), replaced the single-line `413` payload in Example 8 with a readable multi-line `"padding"` array, and added RFC 9110 `Allow` headers and `HEAD` rules to the endpoint answer tables and Section 6. Fixed a stray closing code fence in Example 8 detected by `contract-check`.
+- `2026-11-28`: Added `DELETE` malformed-JSON rule (`204`, body not parsed) in Section 5 and `text` examples for `OPTIONS` (`405` + `Allow`) and `DELETE` with malformed JSON (`204`) in Section 6.

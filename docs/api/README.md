@@ -15,6 +15,7 @@ This directory defines the contract for the IA#5 Reviews API. All endpoints unde
 **Routing conventions:**
 - **Trailing slashes:** Trailing slashes on the five documented `/api` route paths are normalized identically to the path without a trailing slash (for example, `GET /api/health/` behaves identically to `GET /api/health`).
 - **`HEAD` requests:** Routes that accept `GET` (`/api/health`, `/api/products/:id/reviews`, `/api/products/:id/rating`) also accept `HEAD` via Express default handling (`200` with headers and no response body); routes without `GET` (`/api/reviews/:id`) reject `HEAD` with `405 METHOD_NOT_ALLOWED`.
+- **`OPTIONS` requests:** `OPTIONS` requests to any of the four documented `/api` route patterns are rejected with `405 METHOD_NOT_ALLOWED` and the route's `Allow` header.
 
 ## Data Model (R1, R3)
 
@@ -66,10 +67,10 @@ Every error response from every endpoint — including malformed JSON, oversized
 1. **Route & method matching under `/api` (before any body parsing):**
    - Unknown `/api` path → `404 NOT_FOUND` (even if a request body contains malformed JSON).
    - Existing `/api` path with unsupported HTTP method → `405 METHOD_NOT_ALLOWED` with an RFC 9110 `Allow` header (`/api/health`: `GET, HEAD`; `/api/products/:id/reviews`: `GET, HEAD, POST`; `/api/products/:id/rating`: `GET, HEAD`; `/api/reviews/:id`: `DELETE`), even if the request carries an oversized or malformed body.
-   - `GET`, `HEAD`, and `DELETE` routes **never** parse a request body; e.g., `GET /api/products/cap/reviews` with malformed JSON returns `200`.
+   - `GET`, `HEAD`, and `DELETE` routes **never** parse a request body; e.g., `GET /api/products/cap/reviews` with malformed JSON returns `200`, and `DELETE /api/reviews/r3` with malformed JSON returns `204`.
 2. **`POST` header & body parsing (only on `POST /api/products/:id/reviews`):**
    - `Content-Type` media type (ignoring parameters such as `; charset=utf-8`) must be `application/json`; otherwise → `415 UNSUPPORTED_MEDIA_TYPE`.
-   - `Content-Encoding` supports `identity`, `gzip`, `deflate`, `br`, and `zstd` (when supported by Node); unsupported encodings or charsets → `415 UNSUPPORTED_MEDIA_TYPE`. Corrupt/undecodable compressed streams → `400 INVALID_JSON` with a static server message.
+   - `Content-Encoding` supports `identity`, `gzip`, `deflate`, `br`, and (on Node `22+` with zlib zstd support) `zstd`; unsupported encodings or charsets → `415 UNSUPPORTED_MEDIA_TYPE`. Corrupt/undecodable streams for a supported encoding → `400 INVALID_JSON` with a static server message. (Note: `Content-Encoding: zstd` returns `415` on Node `20` and `400` on Node `22+` when given plain uncompressed JSON.)
    - Decompressed JSON body size exceeding `8 KB` (`8192` bytes) → `413 PAYLOAD_TOO_LARGE`.
    - Malformed JSON syntax → `400 INVALID_JSON`.
 3. **Product existence check (`GET .../reviews`, `POST .../reviews`, `GET .../rating`):**
@@ -93,9 +94,11 @@ In addition to `npm test` (`24/24` checks) and `node tools/contract-check.mjs` (
   - `PUT /api/reviews/r1` with malformed JSON → `405 METHOD_NOT_ALLOWED` with `Allow: DELETE` (not `400`).
   - `GET /api/nope` with malformed JSON → `404 NOT_FOUND` (not `400`).
   - `GET /api/products/cap/reviews` with malformed JSON → `200` (`GET` never parses a JSON body).
+  - `DELETE /api/reviews/r3` with malformed JSON → `204` (`DELETE` never parses a JSON body).
+- `OPTIONS /api/products/cap/reviews` → `405 METHOD_NOT_ALLOWED` with `Allow: GET, HEAD, POST`.
 - `POST /api/products/cap/reviews` with a `200 KB` JSON body → `413 PAYLOAD_TOO_LARGE` (never `500`).
 - `POST /api/products/cap/reviews` with `Content-Type: text/plain` → `415 UNSUPPORTED_MEDIA_TYPE`.
-- `POST /api/products/cap/reviews` with `Content-Encoding: br` or `zstd` and plain JSON body → `400 INVALID_JSON` with a static server message (never leaking library text like `"Unknown frame descriptor"`).
+- `POST /api/products/cap/reviews` with `Content-Encoding: br` and plain JSON body → `400 INVALID_JSON` with a static server message (never leaking library text like `"Decompression failed"`). Note: `Content-Encoding: zstd` depends on Node's zlib support (`415` on Node 20, `400` on Node 22+), so `br` is the deterministic decompression check.
 - `HEAD /api/health` → `200` (no body); `GET /api/health/` → `200 {"ok": true}`.
 - `GET /api/products/kimono/reviews?limit=abc` → `404 NOT_FOUND` before query validation; `?limit=050&page=01` → `400 VALIDATION`.
 
@@ -103,3 +106,4 @@ In addition to `npm test` (`24/24` checks) and `node tools/contract-check.mjs` (
 
 - `2026-11-28`: Added `413 PAYLOAD_TOO_LARGE` (`8 KB` JSON body limit), `405 METHOD_NOT_ALLOWED` for unsupported HTTP methods on existing `/api` paths, explicit request processing/validation order, strict no-leading-zero rule (`/^[1-9]\d*$/`) in D1, and the `Verification / Done Means` edge-case checklist after discovering that a `200 KB` body returned `500 INTERNAL` and edge rules were unspecified.
 - `2026-11-28`: Clarified strict order so route/method matching precedes `POST`-only JSON parsing (`GET`/`DELETE` never parse request bodies), declared `415 UNSUPPORTED_MEDIA_TYPE` (`Content-Type` and `Content-Encoding`/charset), banned undeclared error codes and raw library messages in error responses, added RFC 9110 `Allow` header requirement on `405`, documented `HEAD` and trailing-slash normalization, and added the four request-order edge cases to `Verification / Done Means`.
+- `2026-11-28`: Clarified `zstd` Node-version dependence (`415` on Node 20 vs `400` on Node 22+) using `br` as the fixed decompression check in `Verification / Done Means`, explicitly documented `OPTIONS` returning `405` with `Allow`, and documented `DELETE` ignoring malformed JSON bodies (`204`).
