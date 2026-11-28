@@ -17,6 +17,7 @@ No path, query, or body parameters.
 | Status | Code | When |
 |---|---|---|
 | `200` | — | Always, when the server is running |
+| `405` | `METHOD_NOT_ALLOWED` | Request uses a method other than `GET` on `/api/health` |
 | `500` | `INTERNAL` | Unexpected server error |
 
 ### Examples
@@ -38,7 +39,7 @@ Content-Type: application/json
 
 ## 2. `GET /api/products/:id/reviews`
 
-Lists reviews of one product, ordered newest first (`createdAt` descending; if timestamps match, most recently created first), paginated by `page` and `limit`.
+Lists reviews of one product, ordered newest first (`createdAt` descending; if timestamps match, most recently created first), paginated by `page` and `limit`. Product existence is checked before query parameter validation (`404 NOT_FOUND` takes precedence over `400 VALIDATION`).
 
 ### Request
 
@@ -52,8 +53,8 @@ Lists reviews of one product, ordered newest first (`createdAt` descending; if t
 
 | Name | Type | Required | Limits | Default |
 |---|---|---|---|---|
-| `limit` | `integer` (query string) | No | Whole integer string representing `1`–`50` (D1) | `10` |
-| `page` | `integer` (query string) | No | Whole integer string representing `>= 1` (D1) | `1` |
+| `limit` | `integer` (query string) | No | Canonical whole integer string without leading zeros (`/^[1-9]\d*$/`), `1`–`50` (D1) | `10` |
+| `page` | `integer` (query string) | No | Canonical whole integer string without leading zeros (`/^[1-9]\d*$/`), `>= 1` (D1) | `1` |
 
 ### Response body (`200`)
 
@@ -69,8 +70,9 @@ Lists reviews of one product, ordered newest first (`createdAt` descending; if t
 | Status | Code | When |
 |---|---|---|
 | `200` | — | Product exists and query parameters are valid (including empty product or page past the end) |
-| `400` | `VALIDATION` | `limit` is not a whole integer `1`–`50` or `page` is not a whole integer `>= 1` (D1) |
-| `404` | `NOT_FOUND` | Product `:id` does not exist in `src/data.js` (R10) |
+| `400` | `VALIDATION` | Product exists, and `limit` is not a canonical whole integer `1`–`50` or `page` is not a canonical whole integer `>= 1` (D1) |
+| `404` | `NOT_FOUND` | Product `:id` does not exist in `src/data.js` (checked before query validation, R10) |
+| `405` | `METHOD_NOT_ALLOWED` | Request uses a method other than `GET` or `POST` on `/api/products/:id/reviews` |
 | `500` | `INTERNAL` | Unexpected server error |
 
 ### Examples
@@ -153,7 +155,7 @@ Content-Type: application/json
 }
 ```
 
-#### Example 3 (D1): Out-of-range or non-integer `limit` and `page`
+#### Example 3 (D1): Out-of-range, non-integer, or leading-zero `limit` and `page`
 
 ```http
 GET /api/products/cap/reviews?limit=100&page=0
@@ -214,10 +216,46 @@ Content-Type: application/json
 }
 ```
 
-#### Example 4: Unknown product (R10)
+```http
+GET /api/products/cap/reviews?limit=050&page=01
+```
+
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "VALIDATION",
+    "message": "…",
+    "fields": {
+      "limit": "…",
+      "page": "…"
+    }
+  }
+}
+```
+
+#### Example 4: Unknown product and validation order (R10)
 
 ```http
 GET /api/products/kimono/reviews
+```
+
+```http
+HTTP/1.1 404 Not Found
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "…"
+  }
+}
+```
+
+```http
+GET /api/products/kimono/reviews?limit=abc
 ```
 
 ```http
@@ -236,7 +274,7 @@ Content-Type: application/json
 
 ## 3. `POST /api/products/:id/reviews`
 
-Creates a new review on one product. Every invalid body field is validated and reported together in `error.fields`, and nothing is created when any error occurs. Any extra or server-owned body fields (`id`, `productId`, `createdAt`, `average`, etc.) are ignored.
+Creates a new review on one product. Body parsing enforces an `8 KB` (`8192`-byte) JSON size limit and valid JSON syntax before route handling. Next, product existence is verified (`404 NOT_FOUND`), then every body field is validated and all invalid fields are reported together in `error.fields`. Nothing is created when any error occurs. Any extra or server-owned body fields (`id`, `productId`, `createdAt`, `average`, etc.) are ignored.
 
 ### Request
 
@@ -246,7 +284,7 @@ Creates a new review on one product. Every invalid body field is validated and r
 |---|---|---|---|---|
 | `id` | `string` | Yes | Must match a product `id` in `src/data.js` | — |
 
-**Body fields (`application/json`)**
+**Body fields (`application/json`, max `8 KB`)**
 
 | Name | Type | Required | Limits | Default |
 |---|---|---|---|---|
@@ -262,7 +300,9 @@ Creates a new review on one product. Every invalid body field is validated and r
 | `400` | `INVALID_JSON` | Request body is malformed JSON syntax (R11) |
 | `400` | `VALIDATION` | Product exists and one or more body fields fail R5 rules; every invalid field has a message in `error.fields` |
 | `404` | `NOT_FOUND` | Product `:id` does not exist in `src/data.js` (checked before body field validation per D5, R10) |
+| `405` | `METHOD_NOT_ALLOWED` | Request uses a method other than `GET` or `POST` on `/api/products/:id/reviews` |
 | `409` | `CONFLICT` | Same author (case-insensitive after trim per D3) already has a review on this product (R7) |
+| `413` | `PAYLOAD_TOO_LARGE` | Request JSON body exceeds `8 KB` (`8192` bytes) |
 | `500` | `INTERNAL` | Unexpected server error |
 
 ### Examples
@@ -425,6 +465,27 @@ Content-Type: application/json
 }
 ```
 
+#### Example 8: Oversized JSON body exceeding `8 KB` returns `413 PAYLOAD_TOO_LARGE`
+
+```http
+POST /api/products/cap/reviews
+Content-Type: application/json
+
+{"author": "An", "rating": 5, "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+```
+
+```http
+HTTP/1.1 413 Payload Too Large
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PAYLOAD_TOO_LARGE",
+    "message": "…"
+  }
+}
+```
+
 ---
 
 ## 4. `GET /api/products/:id/rating`
@@ -453,6 +514,7 @@ Computes and returns the current review count and average rating (rounded to 2 d
 |---|---|---|
 | `200` | — | Product exists |
 | `404` | `NOT_FOUND` | Product `:id` does not exist in `src/data.js` (R10) |
+| `405` | `METHOD_NOT_ALLOWED` | Request uses a method other than `GET` on `/api/products/:id/rating` |
 | `500` | `INTERNAL` | Unexpected server error |
 
 ### Examples
@@ -529,6 +591,7 @@ Removes one review by id. Once deleted, the review disappears from the product's
 |---|---|---|
 | `204` | — | Review existed and was deleted (response has no body) |
 | `404` | `NOT_FOUND` | Review `:id` does not exist or was already deleted (R9) |
+| `405` | `METHOD_NOT_ALLOWED` | Request uses a method other than `DELETE` on `/api/reviews/:id` |
 | `500` | `INTERNAL` | Unexpected server error |
 
 ### Examples
@@ -619,9 +682,18 @@ Content-Type: application/json
 
 ---
 
-## 6. Unknown Paths Under `/api` (R12)
+## 6. Unknown Paths and Unsupported Methods Under `/api` (R12)
 
-Any request path under `/api` that does not match one of the five endpoints above (for example, `GET /api/nope` or `GET /api/products/cap/reviews/extra`) returns `404 NOT_FOUND` in the standard JSON error shape.
+Unknown paths and unsupported HTTP methods on existing paths are **not** endpoints in the API endpoint table of `docs/api/README.md`. For that reason, the examples below use `text` fenced blocks (because `tools/contract-check.mjs` treats any `http` block whose method + path is absent from the endpoint table as a failure).
+
+### Answers
+
+| Status | Code | When |
+|---|---|---|
+| `404` | `NOT_FOUND` | Any path under `/api` that does not match one of the five documented route patterns (R12) |
+| `405` | `METHOD_NOT_ALLOWED` | Request matches a documented `/api` route pattern using an unsupported HTTP method (e.g., `PUT /api/products/cap/reviews`, `PUT /api/reviews/r1`) |
+
+### Examples
 
 ```text
 GET /api/nope
@@ -629,9 +701,27 @@ GET /api/nope
 HTTP/1.1 404 Not Found
 Content-Type: application/json
 
-{"error": {"code": "NOT_FOUND", "message": "Route not found."}}
+{"error": {"code": "NOT_FOUND", "message": "API route not found."}}
+```
+
+```text
+PUT /api/products/cap/reviews
+
+HTTP/1.1 405 Method Not Allowed
+Content-Type: application/json
+
+{"error": {"code": "METHOD_NOT_ALLOWED", "message": "Method PUT is not allowed for this route."}}
+```
+
+```text
+PUT /api/reviews/r1
+
+HTTP/1.1 405 Method Not Allowed
+Content-Type: application/json
+
+{"error": {"code": "METHOD_NOT_ALLOWED", "message": "Method PUT is not allowed for this route."}}
 ```
 
 ## Changes
 
-<!-- Add dated lines here only if the spec changes after src/ implementation starts. -->
+- `2026-11-28`: Added `405 METHOD_NOT_ALLOWED` across endpoint answer tables and Section 6, added `413 PAYLOAD_TOO_LARGE` (`8 KB` limit) + runnable `http` Example 8, added `?limit=050&page=01` (leading-zero rejection) to Example 3, added `GET /api/products/kimono/reviews?limit=abc` (`404` before query validation) to Example 4, and documented why Section 6 uses `text` blocks instead of `http` blocks.
