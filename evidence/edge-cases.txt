@@ -1,0 +1,172 @@
+# Edge-case verification on freshly started server
+
+## 1. PUT /api/products/cap/reviews with 200 KB JSON body (expect 405 + Allow)
+HTTP/1.1 405 Method Not Allowed
+X-Powered-By: Express
+Allow: GET, HEAD, POST
+Content-Type: application/json; charset=utf-8
+Content-Length: 93
+ETag: W/"5d-Al4AHNeFDJripTGiJtju1Kahjkw"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"METHOD_NOT_ALLOWED","message":"Method PUT is not allowed for this route."}}
+
+## 2. PUT /api/reviews/r1 with malformed JSON (expect 405 + Allow)
+HTTP/1.1 405 Method Not Allowed
+X-Powered-By: Express
+Allow: DELETE
+Content-Type: application/json; charset=utf-8
+Content-Length: 93
+ETag: W/"5d-Al4AHNeFDJripTGiJtju1Kahjkw"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"METHOD_NOT_ALLOWED","message":"Method PUT is not allowed for this route."}}
+
+## 3. GET /api/nope with malformed JSON (expect 404)
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 63
+ETag: W/"3f-52KbRo6r0j9vqApnrSQt+n6dqas"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"NOT_FOUND","message":"API route not found."}}
+
+## 4. GET /api/products/cap/reviews with malformed JSON (expect 200)
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 321
+ETag: W/"141-PESHprOqTj8DgSUyiJQwPAdcB2Q"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"reviews":[{"id":"r2","productId":"cap","author":"Lan","rating":4,"text":"Good colour, a little small.","createdAt":"2026-11-05T10:40:00.000Z"},{"id":"r1","productId":"cap","author":"Minh","rating":5,"text":"Fits well, the strap is easy to adjust.","createdAt":"2026-11-02T03:15:00.000Z"}],"page":1,"limit":10,"total":2}
+
+## 5. POST /api/products/cap/reviews with 200 KB JSON body (expect 413)
+HTTP/1.1 413 Payload Too Large
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 92
+ETag: W/"5c-47y9gJ5bGQ2v3SOa2KnbauEH9tU"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"PAYLOAD_TOO_LARGE","message":"Request body exceeds the 8 KB size limit."}}
+
+## 6. POST /api/products/cap/reviews with Content-Type: text/plain (expect 415)
+HTTP/1.1 415 Unsupported Media Type
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 94
+ETag: W/"5e-rMC6xVyJn3v+9NUdHCNsJfVxn0g"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"UNSUPPORTED_MEDIA_TYPE","message":"Content-Type must be application/json."}}
+
+## 7. POST /api/products/cap/reviews with Content-Encoding: br and plain JSON (expect 400, static message)
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 101
+ETag: W/"65-mX2HZ+i+tqg4C0PZFkhU0nkac+o"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"INVALID_JSON","message":"Request body is not valid JSON or could not be decoded."}}
+
+## 8. POST /api/products/cap/reviews with Content-Encoding: zstd and plain JSON (expect 415 on Node 20 without zstd, or 400 on Node 22+ with static message)
+HTTP/1.1 415 Unsupported Media Type
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 111
+ETag: W/"6f-1lO1kjKHE7ihvQ7LRAK4qJsG/rw"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"UNSUPPORTED_MEDIA_TYPE","message":"Unsupported Content-Type, Content-Encoding, or charset."}}
+
+## 9. POST /api/products/cap/reviews with unsupported Content-Encoding: foo (expect 415)
+HTTP/1.1 415 Unsupported Media Type
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 111
+ETag: W/"6f-1lO1kjKHE7ihvQ7LRAK4qJsG/rw"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"UNSUPPORTED_MEDIA_TYPE","message":"Unsupported Content-Type, Content-Encoding, or charset."}}
+
+## 10. HEAD /api/health (expect 200, empty body)
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 11
+ETag: W/"b-Ai2R8hgEarLmHKwesT1qcY913ys"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+
+
+## 11. GET /api/health/ with trailing slash (expect 200)
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 11
+ETag: W/"b-Ai2R8hgEarLmHKwesT1qcY913ys"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"ok":true}
+
+## 12. GET /api/products/kimono/reviews?limit=abc (expect 404 before query validation)
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 76
+ETag: W/"4c-8VWTcazijJIcdQyLGMGWVzcR4XI"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"NOT_FOUND","message":"Product \"kimono\" was not found."}}
+
+## 13. GET /api/products/cap/reviews?limit=050&page=01 (expect 400)
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 244
+ETag: W/"f4-TuQJdrC1diHNDvNqyUcJJtUY7YY"
+Date: Sat, 28 Nov 2026 13:01:29 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"VALIDATION","message":"Invalid pagination query parameters.","fields":{"limit":"limit must be a whole number from 1 to 50 without leading zeros.","page":"page must be a whole number from 1 or greater without leading zeros."}}}
+
+## 14. GET /api/nope (expect 404)
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Content-Type: application/json; charset=utf-8
+Content-Length: 63
+ETag: W/"3f-52KbRo6r0j9vqApnrSQt+n6dqas"
+Date: Sat, 28 Nov 2026 13:01:30 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":{"code":"NOT_FOUND","message":"API route not found."}}
+
