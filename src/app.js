@@ -11,7 +11,7 @@ import {
 
 export const app = express();
 
-app.use(express.json({ limit: '8kb' }));
+const parseJsonBody = express.json({ limit: '8kb' });
 
 function sendError(res, status, code, message, fields) {
   const error = { code, message };
@@ -19,6 +19,14 @@ function sendError(res, status, code, message, fields) {
     error.fields = fields;
   }
   return res.status(status).json({ error });
+}
+
+function requireJsonContentType(req, res, next) {
+  const mediaType = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (mediaType !== 'application/json') {
+    return sendError(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Content-Type must be application/json.');
+  }
+  return next();
 }
 
 function requireProduct(req, res, next) {
@@ -29,8 +37,12 @@ function requireProduct(req, res, next) {
   return next();
 }
 
-function methodNotAllowed(req, res) {
-  return sendError(res, 405, 'METHOD_NOT_ALLOWED', `Method ${req.method} is not allowed for this route.`);
+function methodNotAllowed(allowed) {
+  const allowHeader = allowed.join(', ');
+  return (req, res) => {
+    res.set('Allow', allowHeader);
+    return sendError(res, 405, 'METHOD_NOT_ALLOWED', `Method ${req.method} is not allowed for this route.`);
+  };
 }
 
 app
@@ -38,7 +50,7 @@ app
   .get((req, res) => {
     res.json({ ok: true });
   })
-  .all(methodNotAllowed);
+  .all(methodNotAllowed(['GET', 'HEAD']));
 
 app
   .route('/api/products/:id/reviews')
@@ -71,7 +83,7 @@ app
       }),
     );
   })
-  .post(requireProduct, (req, res) => {
+  .post(requireJsonContentType, parseJsonBody, requireProduct, (req, res) => {
     const productId = req.params.id;
 
     const validation = validateReviewBody(req.body);
@@ -86,14 +98,14 @@ app
 
     return res.status(201).json(created.review);
   })
-  .all(methodNotAllowed);
+  .all(methodNotAllowed(['GET', 'HEAD', 'POST']));
 
 app
   .route('/api/products/:id/rating')
   .get(requireProduct, (req, res) => {
     return res.status(200).json(getProductRating(req.params.id));
   })
-  .all(methodNotAllowed);
+  .all(methodNotAllowed(['GET', 'HEAD']));
 
 app
   .route('/api/reviews/:id')
@@ -103,31 +115,31 @@ app
     }
     return res.status(204).end();
   })
-  .all(methodNotAllowed);
+  .all(methodNotAllowed(['DELETE']));
 
 app.use('/api', (req, res) => {
   return sendError(res, 404, 'NOT_FOUND', 'API route not found.');
 });
-
-const CLIENT_ERROR_CODES = {
-  400: 'INVALID_JSON',
-  404: 'NOT_FOUND',
-  405: 'METHOD_NOT_ALLOWED',
-  409: 'CONFLICT',
-  413: 'PAYLOAD_TOO_LARGE',
-};
 
 app.use((err, req, res, _next) => {
   const status = err?.statusCode ?? err?.status;
   if (err?.type === 'entity.too.large' || status === 413) {
     return sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds the 8 KB size limit.');
   }
-  if ((err instanceof SyntaxError && status === 400 && 'body' in err) || err?.type === 'entity.parse.failed') {
-    return sendError(res, 400, 'INVALID_JSON', 'Request body is not valid JSON.');
+  if (err?.type === 'encoding.unsupported' || err?.type === 'charset.unsupported' || status === 415) {
+    return sendError(
+      res,
+      415,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'Unsupported Content-Type, Content-Encoding, or charset.',
+    );
   }
-  if (Number.isInteger(status) && status >= 400 && status < 500) {
-    const code = CLIENT_ERROR_CODES[status] || 'BAD_REQUEST';
-    return sendError(res, status, code, err.message || 'Client request could not be processed.');
+  if (
+    (err instanceof SyntaxError && status === 400 && 'body' in err) ||
+    err?.type === 'entity.parse.failed' ||
+    status === 400
+  ) {
+    return sendError(res, 400, 'INVALID_JSON', 'Request body is not valid JSON or could not be decoded.');
   }
   return sendError(res, 500, 'INTERNAL', 'An unexpected server error occurred.');
 });
